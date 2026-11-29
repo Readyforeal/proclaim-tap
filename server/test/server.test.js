@@ -51,6 +51,12 @@ test('unauthorized reads and writes are rejected and health is public', async t 
   assert.equal((await fetch(`${f.base}/api/state`)).status, 401);
   assert.equal((await f.put({}, { Authorization: 'Bearer incorrect' })).status, 401);
   assert.deepEqual(await (await fetch(`${f.base}/healthz`)).json(), { ok: true });
+  const status = await fetch(`${f.base}/status`);
+  const page = await status.text();
+  assert.equal(status.status, 200);
+  assert.match(status.headers.get('content-type'), /text\/html/);
+  assert.match(page, /Server<\/dt><dd><b class="ok">Up/);
+  assert.ok(!page.includes(env.PUBLISH_TOKEN), 'status page must never reveal a token');
   assert.equal((await fetch(`${f.base}/api/state`, { headers: f.auth })).status, 200);
 });
 test('stale, malformed, unsafe and self-referential updates cannot change destination', async t => {

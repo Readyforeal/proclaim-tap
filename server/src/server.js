@@ -47,11 +47,43 @@ async function jsonBody(req, limit = 16384) {
   } catch { throw new HTTPError(400, 'Invalid JSON object'); }
 }
 
+const escapeHTML = value => String(value).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const ago = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 90 ? `${s}s` : s < 5400 ? `${Math.round(s / 60)}m` : s < 129600 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`; };
+
+// Public, read-only status page. It shows only what a tap or the sanctuary screen already reveals: never tokens or the link catalog.
+function statusPage({ live, catalog, startedAt, taps, lastTap, now }) {
+  const current = live.presentationStatus;
+  const item = current && catalog.presentations.find(p => p.id === current.presentationId)?.serviceItems.find(i => i.id === current.status.itemId);
+  const quick = current && current.status.quickScreenKind !== 'None' ? `Quick screen: ${current.status.quickScreenKind}` : null;
+  const rows = [
+    ['Server', '<b class="ok">Up</b>', `running for ${ago(now - startedAt)}`],
+    ['Presentation Mac', live.connected ? '<b class="ok">Connected</b>' : '<b class="off">Not connected</b>',
+      live.connected ? `heartbeat expires in ${ago(Date.parse(live.expiresAt) - now)}` : `no heartbeat in the last ${live.ttlSeconds}s`],
+    ['On screen', escapeHTML(quick ?? item?.title ?? (current ? 'Unknown item' : '—')), current ? `slide ${current.status.slideIndex + 1}` : ''],
+    ['A tap opens', live.mode === 'announcement' ? '<b class="ok">Announcement link</b>' : '<b>Church Center</b>', escapeHTML(live.destination)],
+    ['Taps since restart', String(taps), lastTap ? `last one ${ago(now - lastTap)} ago` : 'none yet'],
+    ['Library', `${catalog.rules.length} link${catalog.rules.length === 1 ? '' : 's'}`, `${catalog.presentations.length} presentations · revision ${catalog.revision}`],
+  ];
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="5"><meta name="robots" content="noindex"><title>Proclaim Tap status</title>
+<style>body{margin:0;background:#111215;color:#eceef2;font:15px/1.45 -apple-system,system-ui,sans-serif}
+main{max-width:640px;margin:0 auto;padding:32px 16px}h1{font-size:18px;margin:0 0 4px}p{margin:0;color:#a7acb7;font-size:13px}
+dl{margin:24px 0 0;background:#18191d;border:1px solid #ffffff12;border-radius:12px}
+div{padding:14px 18px;border-top:1px solid #ffffff12}div:first-child{border:0}
+dt{font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:#7e8491}
+dd{margin:2px 0 0;font-weight:600}dd span{display:block;font-weight:400;font-size:13px;color:#a7acb7;overflow-wrap:anywhere}
+b.ok{color:#6fe3a5}b.off{color:#f2b84b}</style>
+<main><h1>Proclaim Tap</h1><p>Updated ${escapeHTML(new Date(now).toISOString().replace('T', ' ').slice(0, 19))} UTC · refreshes every 5 seconds</p>
+<dl>${rows.map(([name, value, note]) => `<div><dt>${name}</dt><dd>${value}<span>${note}</span></dd></div>`).join('')}</dl></main></html>`;
+}
+
 // One process owns the short-lived live state. A restart intentionally restores fallback.
 export function createTapServer(config, { now = Date.now, library = new LinkLibrary(), updates = new ReleaseUpdates({ token: config.updateToken }) } = {}) {
   const expectedAuth = digest(`Bearer ${config.token}`);
   const editorAuth = config.editorToken ? digest(`Bearer ${config.editorToken}`) : null;
   let state = null;
+  const startedAt = now();
+  let taps = 0, lastTap = null;
   const fresh = () => state !== null && state.expiresAt > now();
   function snapshot() {
     const isFresh = fresh();
@@ -84,12 +116,18 @@ export function createTapServer(config, { now = Date.now, library = new LinkLibr
     try {
       const path = new URL(req.url, 'http://local.invalid').pathname;
       if (path === '/' && ['GET', 'HEAD'].includes(req.method)) {
+        if (req.method === 'GET') { taps += 1; lastTap = now(); }
         res.writeHead(302, { Location: snapshot().destination });
         res.end();
         return;
       }
       if (path === '/healthz' && ['GET', 'HEAD'].includes(req.method)) {
         send(200, { ok: true });
+        return;
+      }
+      if (path === '/status' && ['GET', 'HEAD'].includes(req.method)) {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" });
+        res.end(statusPage({ live: snapshot(), catalog: library.snapshot(), startedAt, taps, lastTap, now: now() }));
         return;
       }
       if (!['/api/state', '/api/library', '/api/updates', '/api/updates/download'].includes(path)) { send(404, { error: 'Not found' }); return; }
