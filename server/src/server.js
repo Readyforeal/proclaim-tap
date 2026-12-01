@@ -74,7 +74,7 @@ function statusPage({ live, catalog, startedAt, taps, lastTap, now, changing, re
     ['A tap opens', live.mode === 'announcement' ? '<b class="ok">Announcement link</b>' : live.mode === 'landing' ? '<b class="ok">Links page</b>' : '<b>Church Center</b>', escapeHTML(live.destination)],
     ['Taps since restart', String(taps), lastTap ? `last one ${ago(now - lastTap)} ago` : 'none yet'],
     ['Links page', on ? '<b class="ok">On</b>' : '<b>Off</b>',
-      `${on ? 'ordinary slides open today&#39;s links' : 'ordinary slides open Church Center'} · <a href="/status?change=1">change</a>`],
+      `${on ? 'taps without their own link open the links page' : 'taps without their own link open Church Center'} · <a href="/status?change=1">change</a>`],
     ['Library', `${catalog.rules.length} link${catalog.rules.length === 1 ? '' : 's'}`, `${catalog.presentations.length} presentations · revision ${catalog.revision}`],
   ];
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -98,10 +98,10 @@ ${rejected ? '<p class="bad">That token was not accepted.</p>' : ''}
 <button>Turn the links page ${on ? 'off' : 'on'}</button><a href="/status">Cancel</a></form>` : ''}</main></html>`;
 }
 
-// Public page for people in the room: every linked announcement in today's service, plus Church Center.
+// Public page: every linked announcement in the current or most recent service, plus Church Center.
 function linksPage(links, fallbackURL) {
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><title>Today&#39;s links</title>
+<meta name="robots" content="noindex"><title>Links</title>
 <style>body{margin:0;background:#111215;color:#eceef2;font:17px/1.4 -apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%}
 main{max-width:520px;margin:0 auto;padding:40px 16px 32px}h1{font-size:26px;letter-spacing:-.02em;margin:0 0 6px}
 p{margin:0 0 24px;color:#a7acb7;font-size:15px}ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
@@ -110,7 +110,7 @@ background:#1c1e23;border:1px solid #ffffff1a;color:inherit;text-decoration:none
 a::after{content:"\\203A";color:#6fe3a5;font-size:24px;font-weight:400}a:active{background:#2b2e35}
 a:focus-visible{outline:2px solid #79acf2;outline-offset:2px}
 a.home{margin-top:22px;justify-content:center;background:none;color:#a7acb7;font-weight:500}a.home::after{content:none}</style>
-<main><h1>Today&#39;s links</h1><p>Everything from the screen in today&#39;s service. Tap one to open it.</p>
+<main><h1>Links</h1><p>Everything from the screen in our latest service. Tap one to open it.</p>
 <ul>${links.map(link => `<li><a href="${escapeHTML(link.url)}" rel="noopener">${escapeHTML(link.title)}</a></li>`).join('')}</ul>
 <a class="home" href="${escapeHTML(fallbackURL)}" rel="noopener">Church Center</a></main></html>`;
 }
@@ -124,10 +124,13 @@ export function createTapServer(config, { now = Date.now, library = new LinkLibr
   let taps = 0, lastTap = null;
   const fresh = () => state !== null && state.expiresAt > now();
   const landingURL = new URL('/links', config.publicURL).href;
-  // The links page applies only while a booth is on air without the manual override, and only when there is something to list.
+  // The links page lists the on-air presentation, or the most recently uploaded one when nothing is on air.
+  // The booth's manual override switches it off, and so does having nothing to list.
   function landingLinks() {
-    if (!library.data.settings.landingPage || !fresh() || state.protocolVersion !== 2 || !state.onAir || state.forceFallback) return null;
-    const links = library.links(state.presentationStatus.presentationId);
+    if (!library.data.settings.landingPage) return null;
+    const live = fresh() && state.protocolVersion === 2;
+    if (live && state.forceFallback) return null;
+    const links = library.links(live && state.onAir ? state.presentationStatus.presentationId : library.data.presentations[0]?.id);
     return links.length ? links : null;
   }
   function snapshot() {
@@ -173,7 +176,7 @@ export function createTapServer(config, { now = Date.now, library = new LinkLibr
       }
       if (path === '/links' && ['GET', 'HEAD'].includes(req.method)) {
         const links = landingLinks();
-        // Switched off or off air, this address behaves like any other tap: straight to Church Center.
+        // Switched off or with nothing to list, this address behaves like any other tap: straight to Church Center.
         if (!links) { res.writeHead(302, { Location: config.fallbackURL }); res.end(); return; }
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" });
         res.end(linksPage(links, config.fallbackURL));

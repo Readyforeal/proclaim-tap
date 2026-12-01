@@ -38,12 +38,13 @@ The verified Proclaim API fetches **on-air presentations only**. A new presentat
 
 ## Links page (trial)
 
-Normally a tap on a slide with no link of its own opens Church Center. With **Settings → Links page → Open a links page on ordinary slides** switched on, that tap opens `/links` on the server instead: a phone-sized page listing every linked item in the on-air presentation, in service order, with a Church Center button underneath. People who missed a slide can pick its link from there.
+Normally a tap on a slide with no link of its own opens Church Center. With **Settings → Links page → Open a links page on ordinary slides** switched on, that tap opens `/links` on the server instead: a phone-sized page listing every linked item in the current or most recent presentation, in service order, with a Church Center button underneath. People who missed a slide can pick its link from there.
 
 - The switch is stored on the server and applies to every Mac at once; either the presentation Mac or a remote editor can flip it, with no restart.
 - It can also be switched from the server's `/status` page: follow **change** on the Links page row and enter a device token (publish or editor). The token is checked on every use and not remembered by the server; a phone's password manager can save it.
 - A slide with its own `[tap:marker]` link still opens that link directly. **Use Church Center for every tap** still overrides everything.
-- It applies only while the presentation Mac is connected and on air, and only if the presentation has at least one saved link. Otherwise taps go to Church Center, and so does `/links` itself.
+- On air, it lists the on-air presentation. Off air, or with no presentation Mac connected, it lists the most recently uploaded presentation, so the tags keep opening the latest service's links through the week until the next presentation goes on air.
+- If there are no saved links to list, taps go to Church Center, and so does `/links` itself.
 - The page shows item titles without their marker text. It lists the whole service's links, including announcements not yet shown.
 - Both the server and the app need this version. An older app keeps working against a newer server but has no switch.
 

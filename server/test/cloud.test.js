@@ -139,7 +139,7 @@ test('marker parsing rejects malformed and ambiguous markers and never matches a
   }
 });
 
-test('links page: off by default, lists today\'s links on ordinary slides, and yields to overrides', async t => {
+test('links page: off by default, lists the service\'s links on and off air, and yields to overrides', async t => {
   const f = await fixture(t);
   const links = () => f.request('/links');
   await f.edit('savePresentation', { presentation: p() });
@@ -175,11 +175,14 @@ test('links page: off by default, lists today\'s links on ordinary slides, and y
   await f.publish(status('week1', 'song'), { forceFallback: true });
   assert.equal(await f.destination(), env.CHURCH_CENTER_URL, 'Manual override wins');
   await f.publish(null);
-  assert.equal(await f.destination(), env.CHURCH_CENTER_URL, 'Off air uses Church Center');
+  assert.equal(await f.destination(), 'https://tap.example.org/links', 'Off air lists the most recent presentation');
   await f.publish(status('week1', 'song'));
   await f.edit('deleteLink', { rule });
   assert.equal(await f.destination(), env.CHURCH_CENTER_URL, 'Nothing to list means Church Center');
   await f.edit('saveLink', { rule });
   f.advance(21000);
-  assert.equal(await f.destination(), env.CHURCH_CENTER_URL, 'A lost booth heartbeat restores Church Center');
+  assert.equal(await f.destination(), 'https://tap.example.org/links', 'With no booth connected the page still lists the most recent presentation');
+  await f.sync();
+  await f.edit('saveSettings', { settings: { landingPage: false } });
+  assert.equal(await f.destination(), env.CHURCH_CENTER_URL, 'Switching it off restores Church Center');
 });
