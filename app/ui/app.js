@@ -90,6 +90,8 @@ function render(next) {
   $('last-response').textContent = s.lastChecked
     ? `Last response ${new Date(s.lastChecked).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}` : '';
   $('set-import').disabled = !s.usesCloud || s.cloud.saving || !s.cloud.fresh || !booth;
+  $('set-landing').disabled = !s.usesCloud || s.cloud.saving || !s.cloud.fresh;
+  if (!s.cloud.saving) $('set-landing').checked = s.landingPage;
   paint($('set-cloud-notes'), s.usesCloud ? notes([[s.cloud.message], [s.cloud.error, true]]) : '');
 }
 
@@ -205,6 +207,7 @@ $('link-form').addEventListener('submit', event => {
 });
 $('link-input').addEventListener('input', validateEditor);
 $('search').addEventListener('input', renderList);
+$('set-landing').addEventListener('change', event => call('setLandingPage', event.target.checked));
 $('force').addEventListener('change', event => call('setForceFallback', event.target.checked));
 $('picker').addEventListener('change', event => call('choosePresentation', event.target.value));
 document.querySelectorAll('[name="role"]').forEach(radio => radio.addEventListener('change', syncRole));

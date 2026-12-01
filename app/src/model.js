@@ -30,7 +30,7 @@ export class AppModel {
   lastPublished = null; serverFallbackURL = null; serverConfirmedURL = null;
   isMonitoring = false;
   #publisherID = randomUUID(); #publishSequence = 0; #publishToken = ''; #lastSentKey = null;
-  #generation = {}; #publishGeneration = {}; #publishing = false; #cloudSyncing = false; #sessionId = null;
+  #generation = {}; #publishGeneration = {}; #publishing = false; #cloudSyncing = false; #sessionId = null; #serverMode = null;
 
   constructor({ dir, allowPublishing = true, serverClient = new ServerClient(), proclaim = new ProclaimClient(),
     loadToken = () => '', saveToken = () => {} }) {
@@ -93,11 +93,15 @@ export class AppModel {
       const live = this.cloudFresh ? this.cloudLibrary?.live : null;
       if (!live) return { url: null, isFallback: true, reason: 'Waiting for server confirmation' };
       const isFallback = live.mode === 'fallback';
-      return { url: live.destination, isFallback, reason: isFallback ? 'Server is using Church Center' : 'Server’s live destination' };
+      return { url: live.destination, isFallback,
+        reason: isFallback ? 'Server is using Church Center' : live.mode === 'landing' ? 'Links page' : 'Server’s live destination' };
     }
     const shared = { fallbackURL: this.serverFallbackURL ?? this.profile.fallbackURL, links: {} };
     for (const item of presentation?.serviceItems ?? []) setProfileLink(shared, cloudLink(this.cloudLibrary, item), presentation.id, item.id);
-    return resolve({ profile: shared, presentation, status, live: this.connection === 'On air', forceFallback });
+    const local = resolve({ profile: shared, presentation, status, live: this.connection === 'On air', forceFallback });
+    // The server decides when the links page applies; mirror what it last confirmed rather than re-deriving it here.
+    return local.isFallback && this.publishingHealthy && this.#serverMode === 'landing'
+      ? { url: this.serverConfirmedURL, isFallback: false, reason: 'Links page' } : local;
   }
 
   link(itemId) {
@@ -197,8 +201,8 @@ export class AppModel {
         ? liveUpdate(this.#publisherID, sequence, status, forceFallback) : publishUpdate(this.#publisherID, sequence, active));
       if (run !== this.#publishGeneration) return;
       this.#lastSentKey = key; this.lastPublished = Date.now(); this.serverError = null;
-      this.serverFallbackURL = ack.fallbackURL; this.serverConfirmedURL = ack.destination;
-      this.serverMessage = `Server confirmed ${ack.mode === 'announcement' ? 'announcement link' : 'Church Center'} · timeout ${ack.ttlSeconds}s`;
+      this.serverFallbackURL = ack.fallbackURL; this.serverConfirmedURL = ack.destination; this.#serverMode = ack.mode;
+      this.serverMessage = `Server confirmed ${{ announcement: 'announcement link', landing: 'links page' }[ack.mode] ?? 'Church Center'} · timeout ${ack.ttlSeconds}s`;
     } catch (error) {
       if (run !== this.#publishGeneration) return;
       this.#lastSentKey = null; this.serverError = error.message;
@@ -388,6 +392,9 @@ export class AppModel {
     } finally { if (!stale()) this.cloudSaving = false; }
   }
 
+  /** Shared switch: ordinary on-air slides open the server's links page instead of Church Center. */
+  setLandingPage(on) { if (this.usesCloud) this.#editCloud('saveSettings', { settings: { landingPage: on } }); }
+
   importCurrentLocalLinks() {
     const presentation = this.presentation;
     if (!presentation || this.isDemo) return;
@@ -435,7 +442,7 @@ export class AppModel {
         confirmedURL: settings.enabled || isRemoteEditor ? this.serverConfirmedURL : null },
       serverMessage: this.serverMessage, serverError: this.serverError, storageError: this.storageError,
       cloud: { message: this.cloudMessage, error: this.cloudEditError ?? this.cloudError, saving: this.cloudSaving, fresh: this.cloudFresh },
-      settings, fallbackURL: this.profile.fallbackURL,
+      settings, fallbackURL: this.profile.fallbackURL, landingPage: this.cloudLibrary?.settings?.landingPage ?? false,
     };
   }
 }

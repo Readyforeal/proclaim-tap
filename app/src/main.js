@@ -41,6 +41,7 @@ const actions = {
     cloudEnabled: o.cloudEnabled === true, monitorLocal: o.monitorLocal === true }),
   choosePresentation: id => model.chooseCloudPresentation(String(id)),
   importLinks: () => model.importCurrentLocalLinks(),
+  setLandingPage: on => model.setLandingPage(on === true),
   showDemo: () => model.showDemo(),
   showDemoItem: id => model.showDemoItem(String(id)),
   exportProfile,

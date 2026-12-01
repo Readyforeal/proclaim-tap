@@ -53,6 +53,8 @@ export class LinkLibrary {
     this.db.prepare('INSERT OR IGNORE INTO catalog VALUES (1, ?)').run(JSON.stringify({ revision: 0, rules: [], presentations: [] }));
     this.data = JSON.parse(this.db.prepare('SELECT document FROM catalog WHERE id=1').get().document);
     if (!Number.isSafeInteger(this.data.revision) || !Array.isArray(this.data.rules) || !Array.isArray(this.data.presentations)) throw new Error('Invalid cloud library database');
+    // Databases written before the links page existed have no settings; the feature starts off.
+    this.data.settings = { landingPage: this.data.settings?.landingPage === true };
   }
   close() { this.db.close(); }
   snapshot() { return structuredClone(this.data); }
@@ -62,6 +64,16 @@ export class LinkLibrary {
     const item = p.serviceItems.find(item => item.id === status.status.itemId);
     if (!item || !item.slides.some(slide => slide.index === status.status.slideIndex)) return null;
     return this.data.rules.find(rule => rule.key === tapKey(item.title))?.url ?? null;
+  }
+  /** Every linked item in a presentation, in service order, one entry per marker. Titles drop the marker text. */
+  links(presentationId) {
+    const seen = new Set();
+    return (this.data.presentations.find(p => p.id === presentationId)?.serviceItems ?? []).flatMap(item => {
+      const key = tapKey(item.title), url = key && !seen.has(key) && this.data.rules.find(rule => rule.key === key)?.url;
+      if (!url) return [];
+      seen.add(key);
+      return [{ title: item.title.replace(/\s*\[tap:[^\]]*\]\s*/i, ' ').trim() || key, url }];
+    });
   }
   update(body, validateURL) {
     if (!body || !Number.isSafeInteger(body.baseRevision)) invalid('Missing library revision');
@@ -88,6 +100,9 @@ export class LinkLibrary {
         if (old && old.url !== rule.url) throw new LibraryError(409, `Conflicting saved links for [tap:${rule.key}]. Assign this marker manually; no links were imported.`);
         if (!old) next.rules.push(rule);
       }
+    } else if (body.operation === 'saveSettings') {
+      if (typeof body.settings?.landingPage !== 'boolean') invalid('Invalid settings');
+      next.settings = { landingPage: body.settings.landingPage };
     } else if (body.operation === 'savePresentation') {
       const presentation = validatePresentation(body.presentation);
       if (presentation.id === 'demo-presentation') invalid('Demo presentations cannot be uploaded');

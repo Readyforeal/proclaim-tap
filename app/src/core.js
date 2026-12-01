@@ -39,7 +39,9 @@ export function parseLibrary(l) {
   const message = 'The server returned unexpected data.';
   need(l && int(l.revision) && Array.isArray(l.rules) && Array.isArray(l.presentations) && l.live
     && typeof l.live.destination === 'string' && typeof l.live.fallbackURL === 'string', message);
+  // Servers older than the links page send no settings; the feature reads as off.
   return { revision: l.revision, rules: l.rules, presentations: l.presentations.map(parsePresentation),
+    settings: { landingPage: l.settings?.landingPage === true },
     live: { ...l.live, presentationStatus: l.live.presentationStatus ? parseStatus(l.live.presentationStatus) : null } };
 }
 

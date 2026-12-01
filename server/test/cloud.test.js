@@ -42,7 +42,9 @@ async function fixture(t) {
     onAir: presentationStatus !== null, forceFallback: false, presentationStatus, ...extra,
   }, token);
   const destination = async () => (await request('/')).headers.get('location');
-  return { request, edit, publish, destination, advance: ms => { clock += ms; } };
+  // Pick up revisions made outside edit(), such as from the status page.
+  const sync = async () => { revision = (await (await request('/api/library')).json()).revision; };
+  return { base, request, edit, publish, destination, sync, advance: ms => { clock += ms; } };
 }
 
 test('explicit markers survive weekly IDs, changed titles, and song swaps; edits take effect on the live item', async t => {
@@ -135,4 +137,49 @@ test('marker parsing rejects malformed and ambiguous markers and never matches a
   for (const title of ['Giving', '[tap:]', '[tap:has space]', '[tap:one] [tap:two]', '[tap:one] [tap:broken', '[tap:évent]']) {
     assert.equal(tapKey(title), null, title);
   }
+});
+
+test('links page: off by default, lists today\'s links on ordinary slides, and yields to overrides', async t => {
+  const f = await fixture(t);
+  const links = () => f.request('/links');
+  await f.edit('savePresentation', { presentation: p() });
+  await f.edit('saveLink', { rule });
+  await f.publish(status('week1', 'song'));
+  assert.equal(await f.destination(), env.CHURCH_CENTER_URL, 'Off by default');
+  assert.equal((await links()).headers.get('location'), env.CHURCH_CENTER_URL, 'The page itself is not reachable while off');
+
+  assert.equal((await f.edit('saveSettings', { settings: { landingPage: 'yes' } })).code, 400);
+  const saved = await f.edit('saveSettings', { settings: { landingPage: true } }, env.EDITOR_TOKEN);
+  assert.deepEqual([saved.code, saved.data.settings, saved.data.live.mode], [200, { landingPage: true }, 'landing']);
+  assert.equal(await f.destination(), 'https://tap.example.org/links', 'Ordinary slide opens the links page');
+  const page = await links();
+  const html = await page.text();
+  assert.equal(page.status, 200);
+  assert.ok(html.includes(`<a href="${rule.url}" rel="noopener">Conference</a>`), 'Marker text is not shown to the public');
+  assert.ok(!html.includes('Song with no marker') && html.includes(env.CHURCH_CENTER_URL));
+
+  // The public status page can flip the switch, but only with a device token.
+  const flip = (token, landingPage) => fetch(`${f.base}/status`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ token, landingPage }) });
+  assert.equal((await flip('wrong-token', 'off')).headers.get('location'), '/status?change=1&rejected=1');
+  assert.equal((await flip('', 'off')).headers.get('location'), '/status?change=1&rejected=1');
+  assert.equal(await f.destination(), 'https://tap.example.org/links', 'A rejected token changes nothing');
+  assert.equal((await flip(env.EDITOR_TOKEN, 'off')).headers.get('location'), '/status');
+  assert.equal(await f.destination(), env.CHURCH_CENTER_URL, 'Switched off from the status page');
+  assert.equal((await flip(env.PUBLISH_TOKEN, 'on')).status, 303);
+  const statusHTML = await (await fetch(`${f.base}/status?change=1`)).text();
+  assert.ok(statusHTML.includes('Turn the links page off') && !statusHTML.includes('http-equiv="refresh"') && !statusHTML.includes(env.EDITOR_TOKEN));
+  await f.sync();
+  await f.publish(status());
+  assert.equal(await f.destination(), rule.url, 'A dedicated tap slide still wins');
+  assert.equal((await links()).status, 200, 'The page stays open for someone already on it');
+  await f.publish(status('week1', 'song'), { forceFallback: true });
+  assert.equal(await f.destination(), env.CHURCH_CENTER_URL, 'Manual override wins');
+  await f.publish(null);
+  assert.equal(await f.destination(), env.CHURCH_CENTER_URL, 'Off air uses Church Center');
+  await f.publish(status('week1', 'song'));
+  await f.edit('deleteLink', { rule });
+  assert.equal(await f.destination(), env.CHURCH_CENTER_URL, 'Nothing to list means Church Center');
+  await f.edit('saveLink', { rule });
+  f.advance(21000);
+  assert.equal(await f.destination(), env.CHURCH_CENTER_URL, 'A lost booth heartbeat restores Church Center');
 });

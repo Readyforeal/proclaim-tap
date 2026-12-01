@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ProclaimClient, ServerClient, liveUpdate, newProfile, parsePresentation, parseStatus, profileLink, publishUpdate,
+import { ProclaimClient, ServerClient, liveUpdate, newProfile, parseLibrary, parsePresentation, parseStatus, profileLink, publishUpdate,
   resolve, sectionAt, setProfileLink, tapKey, validURL, itemById } from '../src/core.js';
 
 const presentation = parsePresentation({ id: 'p1', localRevision: 26506329, title: 'Sunday', warmupStartIndex: 1, serviceStartIndex: 2,
@@ -105,6 +105,12 @@ test('publisher payloads, auth and redirects', async () => {
   assert.equal('activeURL' in live, false);
   assert.equal(live.presentationStatus.status.itemId, 'giving', 'cloud mode reports slide identity for server routing');
   assert.equal(liveUpdate('test-publisher-0001', 3, null, true).onAir, false);
+});
+
+test('library settings default to off for older servers', () => {
+  const live = { destination: 'https://church.example/', fallbackURL: 'https://church.example/' };
+  assert.deepEqual(parseLibrary({ revision: 1, rules: [], presentations: [], live }).settings, { landingPage: false });
+  assert.deepEqual(parseLibrary({ revision: 1, rules: [], presentations: [], live, settings: { landingPage: true } }).settings, { landingPage: true });
 });
 
 test('tap markers', () => {

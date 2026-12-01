@@ -212,6 +212,8 @@ For a temporary foreground run on a development machine, copy `.env.example` to 
 | `GET /`, `HEAD /` | None | Temporary redirect to current destination or fallback |
 | `GET /healthz` | None | Service health |
 | `GET /status` | None | Human-readable status page: uptime, booth heartbeat, on-screen item, current tap destination, tap count, library size. Refreshes every 5 seconds |
+| `POST /status` | Publish or editor token in the form | Turns the links page on or off from the status page's **change** link |
+| `GET /links` | None | Public links page listing every linked item in the on-air presentation. Redirects to Church Center while the feature is off, off air, or when there is nothing to list |
 | `GET /api/state` | Bearer token | Current effective destination and lease status |
 | `PUT /api/state` | Publish token | Report live state (v2) or a legacy destination; renew the lease |
 | `GET /api/library` | Publish or editor token | Shared links, presentation snapshots and current live status |
